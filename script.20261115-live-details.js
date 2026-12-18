@@ -2647,6 +2647,29 @@ document.addEventListener("DOMContentLoaded", function () {
          is re-ranked from each DJ's current AI genre detections. */
       let djDiscoveryDJs = [];
       let djDiscoveryGenreCatalogue = [];
+      let learnedCatalogueAt = 0;
+      let loadingLearnedCatalogue = false;
+
+      // The fast playback poll omits detector history. Fetch it only on edit.
+      async function loadDiscoveryCatalogue() {
+        if (loadingLearnedCatalogue || Date.now() - learnedCatalogueAt < 300000) return;
+        loadingLearnedCatalogue = true;
+        try {
+          const response = await fetch(getFreshUrl("https://api.radiorrr.com/api/live?include_learned=true"), {
+            cache: "no-store", signal: AbortSignal.timeout(20000)
+          });
+          if (!response.ok) throw new Error("Catalogue returned " + response.status);
+          const { favourites } = await response.json();
+          if (!Array.isArray(favourites) || !favourites.length) throw new Error("Missing DJ profiles");
+          djDiscoveryGenreCatalogue = favourites;
+          learnedCatalogueAt = Date.now();
+          if (djDiscoveryEditorOpen) renderDjDiscoveryChips();
+        } catch (error) {
+          console.warn("Using available genres until the next edit", error);
+        } finally {
+          loadingLearnedCatalogue = false;
+        }
+      }
       let djDiscoverySelectedGenres = [];
       let djDiscoveryPresetGenres = [];
       let djDiscoveryCustomised = false;
@@ -3037,7 +3060,7 @@ document.addEventListener("DOMContentLoaded", function () {
           merged.live = true;
           return merged;
         });
-        djDiscoveryGenreCatalogue = favouriteList;
+        if (!learnedCatalogueAt) djDiscoveryGenreCatalogue = favouriteList;
 
         if (renderId !== djDiscoveryRenderId) return;
 
@@ -3123,6 +3146,7 @@ document.addEventListener("DOMContentLoaded", function () {
             djDiscoveryGenreSearch = "";
             djDiscoveryEditorOpen = true;
             djDiscoveryAddGenresOpen = true;
+            loadDiscoveryCatalogue();
             renderDjDiscoveryProgramContext();
             renderDjDiscoverySelectedGenres();
             renderDjDiscoveryChips();
@@ -3136,6 +3160,7 @@ document.addEventListener("DOMContentLoaded", function () {
           retune.addEventListener("click", function () {
             djDiscoveryEditorOpen = true;
             djDiscoveryAddGenresOpen = true;
+            loadDiscoveryCatalogue();
             renderDjDiscoveryProgramContext();
             renderDjDiscoverySelectedGenres();
             renderDjDiscoveryChips();

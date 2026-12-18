@@ -59,6 +59,11 @@ async function run() {
           } : {}});
         }
         if (url.includes('/api/live?') || url.endsWith('/api/live')) {
+          if (url.includes('include_learned=true')) {
+            return route.fulfill({json:{favourites:Array.from({length:5}, (_, i) => ({
+              username:'offline'+i, rrr_learned_genres:['Jazz Fusion']
+            }))}});
+          }
           catalogueCalls++;
           if (scenario === 'slow catalogue') await gate;
           return route.fulfill({json:{relay, live:relay ? [relay, next] : [], favourites:statusOnly ? [
@@ -114,6 +119,12 @@ async function run() {
       assert.equal(await page.locator('#liveDjVideo').evaluate(v => v.muted), false);
       await page.waitForFunction(t => document.getElementById('liveDjVideo').currentTime > t, before + 0.2);
       // A station handoff updates metadata while the shared feed remains connected.
+      if (scenario === 'slow ranking') {
+        await page.locator('#djDiscoveryEditSound').click({timeout:4000});
+        await page.locator('#djDiscoveryGenreSearch').fill('fusion');
+        await page.locator('[data-add-genre="Jazz Fusion"]').click({timeout:4000});
+        await page.locator('[data-remove-genre="Jazz Fusion"]').click({timeout:4000});
+      }
       // Simulate the media element falling back to muted during the handoff.
       await page.locator('#liveDjVideo').evaluate(v => { v.muted = true; });
       relay = {username:'second', name:'Second DJ', platform:'YouTube'};
