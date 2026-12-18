@@ -5569,7 +5569,27 @@
 }
 
 /* Current DJ card is now only about what is actually playing. */
+#liveSoundPrompt {
+  position: absolute;
+  z-index: 6;
+  bottom: max(3.5rem, 15%);
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 44px;
+  padding: 0.65rem 1.2rem;
+  border: 1px solid #67e8f9;
+  border-radius: 2rem;
+  background: rgba(6, 10, 28, 0.92);
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.45);
+  color: white;
+  font: inherit;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 #randomLiveDj .current-dj-card {
+  background-image: url("radiorrr_background.png");
   display: flex;
   flex-direction: column;
   min-height: 0;

@@ -1109,6 +1109,9 @@ document.addEventListener("DOMContentLoaded", function () {
       let liveGenreCountdownTimer = null;
       let liveDjRequestController = null;
       let liveDjDetailsPending = false;
+      const startupRetryDelays = [2000, 5000, 10000];
+      let startupComplete = false;
+      let startupRetryTimer;
       let nativePlaybackRecoveryTimer = null;
       let manualDJStreamFailureHandled = false;
 
@@ -1303,6 +1306,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!liveDjUnmute || !liveDjVideo) return;
 
         const isMuted = liveDjVideo.muted;
+        if (soundPrompt) soundPrompt.hidden = !isMuted || userRequestedAudio || soundPromptDismissed;
         liveDjUnmute.textContent = isMuted ? "🔊 UNMUTE" : "🔇 MUTE";
         liveDjUnmute.setAttribute("aria-label", isMuted ? "Unmute live DJ" : "Mute live DJ");
         liveDjUnmute.setAttribute("aria-pressed", String(!isMuted));
@@ -2195,7 +2199,7 @@ document.addEventListener("DOMContentLoaded", function () {
         connectLivePlayback(RADIO_ROUTER_STREAM_URL);
         if (randomLiveDj) randomLiveDj.style.display = "block";
         if (randomLiveDjName) {
-          randomLiveDjName.textContent = "📻 Radio RRR · waiting for DJ details…";
+          randomLiveDjName.textContent = "Radio RRR Live";
         }
         updateCurrentDJPlatform(null);
         updateMainDJMatchScore(null);
@@ -2203,8 +2207,14 @@ document.addEventListener("DOMContentLoaded", function () {
         if (randomLiveDjGenresField) randomLiveDjGenresField.hidden = true;
       }
 
+      const soundPrompt = document.getElementById("liveSoundPrompt");
+      let soundPromptDismissed = false;
       if (liveDjUnmute && liveDjVideo) {
+        soundPrompt?.addEventListener("click", () => {
+          if (liveDjVideo.muted) liveDjUnmute.click();
+        });
         liveDjUnmute.addEventListener("click", function () {
+          soundPromptDismissed = true;
           // Record the state the user is explicitly requesting.
           const willUnmute = liveDjVideo.muted;
           userRequestedAudio = willUnmute;
@@ -3923,9 +3933,30 @@ document.addEventListener("DOMContentLoaded", function () {
 
       /* LIVE DJs API */
 
+      // Status reads the actual station relay even when the scanner temporarily
+      // omits that account from /live. Never guess from the first ranked DJ.
+      async function readStartupRelay() {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 2500);
+        try {
+          const response = await fetch(getFreshUrl("https://api.radiorrr.com/api/status"), {
+            cache: "no-store", signal: controller.signal
+          });
+          if (!response.ok) return null;
+          const status = await response.json();
+          if (!status.video?.healthy || !status.relay_username) return null;
+          return { username: status.relay_username, platform: status.relay_platform || "TikTok" };
+        } catch {
+          return null;
+        } finally {
+          window.clearTimeout(timeout);
+        }
+      }
+
       async function loadLiveDJs() {
         if (!liveDjsList) return;
 
+        window.clearTimeout(startupRetryTimer);
         const requestId = ++liveDjRequestId;
 
         if (liveDjRequestController) {
@@ -3936,26 +3967,27 @@ document.addEventListener("DOMContentLoaded", function () {
 
         const controller = liveDjRequestController;
         liveDjDetailsPending = true;
-        const detailsTimeout = window.setTimeout(() => controller.abort(), 20000);
+        const starting = !startupComplete && !manualFeaturedDJIdentity;
+        const detailsTimeout = window.setTimeout(() => controller.abort(), requestId === 1 ? 8000 : 20000);
+        const statusRequest = starting ? readStartupRelay() : null;
+        statusRequest?.then(dj => {
+          if (!dj || requestId !== liveDjRequestId || activeLiveUsername || manualFeaturedDJIdentity) return;
+          lastKnownRelayDJ = dj;
+          showLiveDjPlayer(dj);
+        });
+
+        const catalogueRequest = fetch(
+          getFreshUrl("https://api.radiorrr.com/api/live?include_learned=false"),
+          { cache: "no-store", signal: controller.signal, priority: "high" }
+        );
         const matchRequest = fetch(getFreshUrl("https://api.radiorrr.com/api/genre-match"), {
           cache: "no-store",
           signal: controller.signal
         }).then(response => response.ok ? response.json() : null).catch(() => null);
 
         try {
-          // /api/live is the single platform-neutral source for the station
-          // relay, all live DJs and the complete DJ catalogue.
-          const response = await fetch(
-            getFreshUrl("https://api.radiorrr.com/api/live?include_learned=false"),
-            {
-              cache: "no-store",
-              headers: {
-                "Cache-Control": "no-cache",
-                "Pragma": "no-cache"
-              },
-              signal: controller.signal
-            }
-          );
+          // Prefer the full relay record when available.
+          const response = await catalogueRequest;
 
           if (!response.ok) {
             throw new Error("API returned " + response.status);
@@ -3978,7 +4010,15 @@ document.addEventListener("DOMContentLoaded", function () {
           // If TikTok briefly reports the DJ as offline, the backend may
           // deliberately keep the existing relay alive. Preserve that same
           // relay in the browser instead of destroying a healthy HLS player.
-          const reportedRelayDj = data.relay || null;
+          let reportedRelayDj = data.relay || null;
+          if (!reportedRelayDj && statusRequest) {
+            const station = await statusRequest;
+            if (requestId !== liveDjRequestId) return;
+            if (station) {
+              const matches = dj => getDJIdentity(dj) === getDJIdentity(station);
+              reportedRelayDj = live.find(matches) || favourites.find(matches) || station;
+            }
+          }
 
           if (reportedRelayDj) {
             relayMissingSince = 0;
@@ -4144,6 +4184,7 @@ document.addEventListener("DOMContentLoaded", function () {
             ? getDJIdentity(selectedFeaturedDj)
             : "";
           const hasRelay = Boolean(selectedFeaturedDj && featuredIdentity);
+          if (hasRelay) startupComplete = true;
 
           void updateLiveGenresDetected(
             aiGenre,
@@ -4283,7 +4324,12 @@ document.addEventListener("DOMContentLoaded", function () {
           }
         } finally {
           window.clearTimeout(detailsTimeout);
-          if (requestId === liveDjRequestId) liveDjDetailsPending = false;
+          if (requestId === liveDjRequestId) {
+            liveDjDetailsPending = false;
+            if (!startupComplete && !manualFeaturedDJIdentity && startupRetryDelays.length) {
+              startupRetryTimer = window.setTimeout(refreshLiveDJDetails, startupRetryDelays.shift());
+            }
+          }
         }
       }
 
@@ -4630,8 +4676,9 @@ document.addEventListener("DOMContentLoaded", function () {
         }
       });
 
-      window.addEventListener("pageshow", function () {
-        refreshLiveDJDetails();
+      window.addEventListener("pageshow", function (event) {
+        // DOMContentLoaded already started the first request. Refresh on restore.
+        if (event.persisted) refreshLiveDJDetails();
 
         // pageshow must not re-apply a potentially stale mute state.
         if (liveDjVideo && liveDjVideo.paused) {

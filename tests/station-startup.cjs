@@ -17,9 +17,12 @@ async function run() {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({headless:true, ...(process.platform === 'win32' ? {channel:'msedge'} : {})});
   try {
-    for (const scenario of ['missing relay', 'slow catalogue', 'slow ranking']) {
+    for (const scenario of ['slow catalogue', 'status only', 'missing relay', 'slow ranking']) {
       const page = await browser.newPage();
+      if (scenario === 'status only') await page.setViewportSize({width:390, height:844});
       let relay = scenario === 'slow ranking' ? {username:'fixture', name:'Fixture DJ', platform:'TikTok'} : null;
+      let statusOnly = scenario === 'status only' || scenario === 'slow catalogue';
+      let catalogueCalls = 0;
       const next = {username:'queued', name:'Queued DJ', platform:'TikTok'};
       let release;
       const gate = new Promise(resolve => { release = resolve; });
@@ -50,9 +53,18 @@ async function run() {
       await page.route('**/*', async route => {
         const url = route.request().url();
         if (url.startsWith(base)) return route.continue();
+        if (url.includes('/api/status')) {
+          return route.fulfill({json:statusOnly ? {
+            relay_username:'fixture', relay_platform:'TikTok', video:{healthy:true}
+          } : {}});
+        }
         if (url.includes('/api/live?') || url.endsWith('/api/live')) {
+          catalogueCalls++;
           if (scenario === 'slow catalogue') await gate;
-          return route.fulfill({json:{relay, live:relay ? [relay, next] : [], favourites:[]}});
+          return route.fulfill({json:{relay, live:relay ? [relay, next] : [], favourites:statusOnly ? [
+            {username:'fixture', platform:'Twitch', name:'Wrong DJ'},
+            {username:'fixture', platform:'TikTok', name:'Station DJ', bio:'On the decks'}
+          ] : []}});
         }
         if (url.includes('/api/genre-match')) {
           if (scenario === 'slow ranking') await gate;
@@ -76,11 +88,23 @@ async function run() {
           null, {timeout: 5000});
         assert.equal(await page.locator('.dj-secondary-match-value').textContent(), '—');
       }
-      await page.locator('#liveDjUnmute').click();
+      if (scenario === 'slow catalogue') {
+        await page.waitForFunction(() => document.querySelector('#randomLiveDjName').textContent.includes('fixture'), null, {timeout:2000});
+      }
+      if (scenario === 'status only') {
+        await page.waitForFunction(() => document.querySelector('#randomLiveDjBio').textContent === 'On the decks', null, {timeout:2000});
+        assert.match(await page.locator('#randomLiveDjName').textContent(), /Station DJ/);
+      }
+      await page.locator('#liveSoundPrompt').click({timeout:3000});
+      assert.equal(await page.locator('#liveSoundPrompt').isVisible(), false);
       const before = await page.locator('#liveDjVideo').evaluate(v => v.currentTime);
+      statusOnly = false;
       relay = {username:'fixture', name:'Fixture DJ', platform:'TikTok'};
       release();
-      await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      if (scenario === 'missing relay') {
+        await page.waitForFunction(() => document.querySelector('#randomLiveDjName').textContent.includes('Fixture DJ'), null, {timeout:4500});
+        assert.ok(catalogueCalls >= 2);
+      } else await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
       await page.waitForFunction(() => document.getElementById('randomLiveDjName').textContent.includes('Fixture DJ'));
       await page.waitForFunction(() =>
         document.querySelector('.dj-secondary-match-value')?.textContent === '82%');
@@ -93,23 +117,24 @@ async function run() {
       // Simulate the media element falling back to muted during the handoff.
       await page.locator('#liveDjVideo').evaluate(v => { v.muted = true; });
       relay = {username:'second', name:'Second DJ', platform:'YouTube'};
-      await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
       await page.waitForFunction(() => document.getElementById('randomLiveDjName').textContent.includes('Second DJ'));
       assert.equal(await page.evaluate(() => window.hlsFixture.attached), 1);
       assert.equal(await page.locator('#liveDjVideo').evaluate(v => v.muted), false);
       assert.equal(await page.locator('#liveDjUnmute').getAttribute('aria-pressed'), 'true');
       relay = null;
-      await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
       await page.waitForTimeout(250);
       await page.evaluate(() => {
         window.fixtureTimeOffset = 121000;
-        window.dispatchEvent(new Event('pageshow'));
+        window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
       });
-      await page.waitForFunction(() => document.getElementById('randomLiveDjName').textContent.includes('waiting for DJ details'));
+      await page.waitForFunction(() => document.getElementById('randomLiveDjName').textContent === 'Radio RRR Live');
       assert.equal(await page.evaluate(() => window.hlsFixture.attached), 1);
       assert.equal(await page.evaluate(() => window.hlsFixture.destroyed), 0);
       assert.equal(await page.locator('#liveDjVideo').evaluate(v => v.muted), false);
       await page.locator('#liveDjUnmute').click();
+      assert.equal(await page.locator('#liveSoundPrompt').isVisible(), false);
       await page.locator('#liveDjVideo').evaluate(v => {
         for (const type of ['canplay', 'playing']) v.dispatchEvent(new Event(type));
       });
