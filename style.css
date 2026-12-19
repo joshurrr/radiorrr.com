@@ -3313,6 +3313,21 @@
         gap: 0.7rem;
       }
 
+      #djEquipment {
+        border-left: 2px solid #39eaff;
+        padding: .42rem .65rem;
+        background: linear-gradient(90deg, #051929e6, #130c26ad);
+        border-radius: 0 .5rem .5rem 0;
+      }
+
+      #djDeckModel {
+        color: #e5fcff;
+        font-size: .94rem;
+        font-weight: 700;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+      }
+
       #randomLiveDj .random-live-dj-identity {
         display: flex;
         align-items: center;

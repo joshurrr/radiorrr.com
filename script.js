@@ -1850,7 +1850,19 @@ document.addEventListener("DOMContentLoaded", function () {
         });
       }
 
+      function updateDjEquipment(deck) {
+        const field = document.getElementById("djEquipment");
+        const label = document.getElementById("djDeckModel");
+        if (!field || !label) return;
+        const brand = typeof deck?.brand === "string" && deck.brand.trim();
+        const model = typeof deck?.model === "string" && deck.model.trim();
+        label.textContent = brand && model ? brand + " " + model : "";
+        field.hidden = !label.textContent;
+        field.title = deck?.source === "vision" ? "AI estimate from live video" : "";
+      }
+
       function updateLiveDjProfile(dj) {
+        updateDjEquipment(dj?.deck);
         if (!dj) {
           const currentDjCard = document.querySelector("#randomLiveDj .current-dj-card");
           if (currentDjCard) currentDjCard.style.backgroundImage = "";

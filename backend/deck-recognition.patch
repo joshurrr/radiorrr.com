@@ -1,0 +1,31 @@
+--- a/main.py
++++ b/main.py
+@@ -3,6 +3,7 @@
+ from contextlib import asynccontextmanager, closing
+ import asyncio
+ import httpx
++from deck_recognition import DeckRecognition
+ import sqlite3
+ import json
+ import shutil
+@@ -222,6 +223,7 @@
+ relay_username = None
+ relay_platform = None
+ relay_lock = asyncio.Lock()
++deck_recognition = DeckRecognition()
+ 
+ 
+ def relay_identity_key(platform, username):
+@@ -12483,6 +12485,12 @@
+         None,
+     )
+ 
++    if relay_dj:
++        key = relay_identity_key(relay_platform, relay_username)
++        deck = deck_recognition.lookup(key, relay_process, RELAY_PLAYLIST)
++        if deck:
++            relay_dj = {**relay_dj, "deck": deck}
++
+     return {
+         "live": live_djs,
+         "favourites": favourites,
