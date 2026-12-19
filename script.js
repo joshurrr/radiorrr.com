@@ -1859,6 +1859,32 @@ document.addEventListener("DOMContentLoaded", function () {
         label.textContent = brand && model ? brand + " " + model : "";
         field.hidden = !label.textContent;
         field.title = deck?.source === "vision" ? "AI estimate from live video" : "";
+        const link = document.getElementById("djEquipmentProductLink");
+        const image = document.getElementById("djEquipmentProductImage");
+        const disclosure = document.getElementById("djEquipmentDisclosure");
+        if (!link || !image || !disclosure) return;
+        // Clear stale product data before evaluating the newly selected DJ.
+        link.hidden = true;
+        link.removeAttribute("href");
+        image.hidden = true;
+        image.removeAttribute("src");
+        image.alt = "";
+        disclosure.hidden = true;
+        const product = deck?.product;
+        let productUrl = "";
+        try {
+          const parsed = new URL(product?.affiliate_url || "");
+          if (parsed.protocol === "https:" && /(^|\\.)amazon\\.com\\.au$/i.test(parsed.hostname)) productUrl = parsed.href;
+        } catch (_) {}
+        if (!label.textContent || product?.product_verified !== true || !productUrl) return;
+        link.href = productUrl;
+        link.hidden = false;
+        if (typeof product.image_url === "string" && /^https:\/\//i.test(product.image_url)) {
+          image.src = product.image_url;
+          image.alt = label.textContent + " DJ equipment product image";
+          image.hidden = false;
+        }
+        disclosure.hidden = false;
       }
 
       function updateLiveDjProfile(dj) {
@@ -2162,6 +2188,8 @@ document.addEventListener("DOMContentLoaded", function () {
         randomLiveDj.style.display = "block";
 
         connectLivePlayback(streamUrl);
+        if (isManualSelection) pollSelectedDjEquipment(dj);
+        else stopManualEquipmentPolling();
       }
 
       function connectLivePlayback(streamUrl) {
@@ -2334,6 +2362,57 @@ document.addEventListener("DOMContentLoaded", function () {
       let currentFeaturedDJ = null;
       let manualFeaturedDJIdentity = "";
       let manualFeaturedDJMissingCount = 0;
+      let manualEquipmentPollTimer = 0;
+      let manualEquipmentPollId = 0;
+      let manualEquipmentPollingIdentity = "";
+
+      function stopManualEquipmentPolling() {
+        manualEquipmentPollId += 1;
+        manualEquipmentPollingIdentity = "";
+        if (manualEquipmentPollTimer) {
+          window.clearTimeout(manualEquipmentPollTimer);
+          manualEquipmentPollTimer = 0;
+        }
+      }
+
+      function pollSelectedDjEquipment(dj) {
+        const identity = getDJIdentity(dj);
+        if (identity && manualEquipmentPollingIdentity === identity) return;
+        stopManualEquipmentPolling();
+        const requestId = manualEquipmentPollId;
+        const username = getDJUsername(dj);
+        const platform = getDJPlatform(dj);
+        const startedAt = Date.now();
+        if (!identity || !username || identity !== manualFeaturedDJIdentity) return;
+        manualEquipmentPollingIdentity = identity;
+
+        async function poll() {
+          if (requestId !== manualEquipmentPollId || identity !== manualFeaturedDJIdentity) return;
+          try {
+            const params = new URLSearchParams({ username, platform });
+            const response = await fetch("https://api.radiorrr.com/api/dj-equipment?" + params.toString(), { cache: "no-store" });
+            if (!response.ok) throw new Error("Equipment status returned " + response.status);
+            const result = await response.json();
+            if (requestId !== manualEquipmentPollId || identity !== manualFeaturedDJIdentity) return;
+            if (result.deck) {
+              dj.deck = result.deck;
+              if (currentFeaturedDJ && getDJIdentity(currentFeaturedDJ) === identity) {
+                currentFeaturedDJ.deck = result.deck;
+                updateDjEquipment(result.deck);
+              }
+              return;
+            }
+            if (["pending", "waiting_for_stream"].includes(result.status) && Date.now() - startedAt < 5 * 60 * 1000) {
+              manualEquipmentPollTimer = window.setTimeout(poll, 5000);
+            }
+          } catch (_) {
+            if (requestId === manualEquipmentPollId && Date.now() - startedAt < 5 * 60 * 1000) {
+              manualEquipmentPollTimer = window.setTimeout(poll, 10000);
+            }
+          }
+        }
+        manualEquipmentPollTimer = window.setTimeout(poll, 5000);
+      }
 
       // A listener can temporarily override the automatic/custom-program DJ
       // choice by clicking any live DJ card. Keep that browser-local choice

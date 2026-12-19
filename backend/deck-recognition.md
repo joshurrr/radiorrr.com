@@ -1,12 +1,21 @@
-# Featured DJ equipment
+# Featured DJ equipment recognition on Unraid
 
-The local backend/main.py already includes the integration. For a separate RadioRouter checkout, check and apply deck-recognition.patch from the directory containing main.py with git apply --check and git apply. Copy deck_recognition.py alongside main.py and include COPY deck_recognition.py . in the router Dockerfile. Rebuild and redeploy the router with the existing mounts and settings. Publish the updated index.html, versioned script and style.css together.
+Recognition uses OpenAI Responses API directly from RadioRouter. It does not call Ollama and does not depend on RRR.Trading at runtime. The installer provisions the existing `OPENAI_API_KEY` from the running `rrrtrading-engine` container into `/mnt/user/radiorouter/data/openai_api_key` without printing it. The secret stays on the private persistent NAS mount with mode 600.
 
-All options are environment variables on the router. With no settings the feature is dormant.
+## Deploy backend
 
-* RRR_DECK_OVERRIDES accepts a JSON object keyed by lowercase platform:username without @. For example, `{"tiktok:demo":{"brand":"Example","model":"X-100"}}`. A null entry suppresses recognition for that account. Use only for known stable setups.
-* RRR_OLLAMA_URL is the base URL of an operator-controlled local Ollama instance reachable from the router container. RRR_DECK_MODEL selects an installed vision model. Set both to enable image processing. The router sends the lower 55% of frames to that host, which can include people. It does not save images to disk. Use a trusted private service and check its logging settings.
+Copy `deploy-openai-deck.sh`, `deck_recognition.py`, and `main.py` together to Unraid, then run `bash deploy-openai-deck.sh` in that directory. The script backs up the current module, main.py, and SQLite database, updates the live container files, enables recognition, restarts only RadioRouter, and checks `/health`. Docker configuration, mounts, and RRR.Trading are unchanged. The script prints a rollback command after success.
 
-On /api/live polls, the station relay is sampled in the background up to four times per burst, at least 12 seconds apart. Two matching readable model reports from distinct images are required. Results are estimates and can be wrong. The in-memory cache resets on relay change. Recognition retries after ten minutes without a match and rechecks after thirty minutes with a match. Browser-only alternate streams are not analysed.
+## Publish frontend
 
-Verify relay.deck in /api/live for a known account. Confirm that switching to a DJ without equipment hides the label. To disable sampling, unset RRR_DECK_MODEL and recreate the container.
+Publish `index.html`, `script.20261115-live-details.js`, and `style.css` together through the existing GitHub Desktop workflow. Cache references are bumped in `index.html`. A listener's click on any live DJ card creates the existing per-DJ browser relay. That relay now queues equipment recognition and the selected card polls for its result. It never switches the shared station relay. Recognition polls are limited to a live DJ with an active browser relay, and the API remains bounded by the existing daily, cooldown, and monthly budget controls.
+
+The recognizer sends two distinct full-frame images from that selected relay in one strict-schema `gpt-5.4-mini` Responses API request. It prioritizes controllers and players, and can identify headphones when those are the visible equipment in a close-up. The exact model must be supported by two consistent high-confidence assessments. Images remain in memory and are not stored.
+
+## Limits and storage
+
+One worker runs at a time. Limits are 20 scans per UTC day, one attempt every 30 minutes, a seven-day retry per failed DJ, and USD $5 per month. Cost is reserved before a request and reconciled to returned token usage. Ambiguous timeouts retain the reservation to avoid budget overruns. Successful results are saved indefinitely in `/data/deck.sqlite`. Manual overrides remain higher priority.
+
+Automatic station-relay scans remain enabled with `/data/deck-mode` set to `auto`. Set it to `off` to pause future recognition. A manually selected live DJ is only scanned while that browser-specific relay is active.
+
+Amazon product mapping and administration remain pending. The frontend shows no purchase link without a verified product mapping.

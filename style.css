@@ -3328,6 +3328,55 @@
         overflow-wrap: anywhere;
       }
 
+      .dj-equipment-product-link {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: .45rem;
+        width: min(100%, 220px);
+        margin: .55rem auto 0;
+        padding: .5rem;
+        border: 1px solid rgba(255,255,255,.12);
+        border-radius: .65rem;
+        color: #fff;
+        text-decoration: none;
+        background: rgba(4,8,20,.42);
+        transition: box-shadow .18s ease, border-color .18s ease;
+      }
+      .dj-equipment-product-link:hover,
+      .dj-equipment-product-link:focus-visible {
+        border-color: rgba(57,234,255,.72);
+        box-shadow: 0 0 14px rgba(57,234,255,.22);
+        outline: none;
+      }
+      .dj-equipment-product-link img {
+        display: block;
+        width: auto;
+        height: auto;
+        max-width: min(100%, 190px);
+        max-height: 112px;
+        object-fit: contain;
+      }
+      .dj-equipment-buy-label {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: .35rem;
+        padding: .38rem .75rem;
+        border-radius: .5rem;
+        color: #17120a;
+        background: #ffb64d;
+        font-size: .8rem;
+        font-weight: 800;
+      }
+      .dj-equipment-disclosure {
+        margin: .35rem 0 0;
+        color: rgba(230,239,255,.72);
+        font-size: .65rem;
+        line-height: 1.35;
+        text-align: center;
+      }
+
       #randomLiveDj .random-live-dj-identity {
         display: flex;
         align-items: center;
