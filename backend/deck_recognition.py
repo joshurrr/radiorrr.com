@@ -113,6 +113,11 @@ def comparable(deck):
     return deck.get("category", "controller"), brand, model
 
 
+def needs_headphone_check(deck):
+    return bool(isinstance(deck, dict) and not deck.get("headphones_checked")
+                and deck.get("category") != "headphones" and not deck.get("headphones"))
+
+
 class DeckRecognition:
     def __init__(self, data="/data"):
         self.data = Path(data)
@@ -139,14 +144,12 @@ class DeckRecognition:
     def lookup(self, key, process, playlist):
         session = (key, process, playlist)
         job_key = (key, str(playlist))
-        manual_stream = "radiorouter-manual" in str(playlist)
         with self.lock:
             if key in self.overrides:
                 return valid_deck(self.overrides[key], "manual")
             cached = self.results.get(key)
-            supplement_needed = bool(manual_stream and cached and not cached.get("headphones_checked"))
-            if cached and not supplement_needed:
-                return self.results[key]
+            if cached and not needs_headphone_check(cached):
+                return cached
             future = self.pending.get(job_key)
             if future and future.done():
                 self.pending.pop(job_key, None)
@@ -155,7 +158,7 @@ class DeckRecognition:
                     and future is None):
                 self.next_check[job_key] = time.monotonic() + 60
                 self.pending[job_key] = self.worker.submit(self._run, session)
-        return None
+            return cached
 
     def _run(self, session):
         try:
@@ -189,11 +192,12 @@ class DeckRecognition:
         db.commit()
         row = db.execute("SELECT started,result FROM scans WHERE dj=?", (key,)).fetchone()
         saved_result = json.loads(row[1]) if row and row[1] else None
-        supplement = bool(saved_result and "radiorouter-manual" in str(playlist)
-                          and not saved_result.get("headphones_checked"))
-        if saved_result and not supplement:
+        supplement = needs_headphone_check(saved_result)
+        if saved_result:
+            # Keep the existing controller visible while the optional check runs.
             with self.lock:
                 self.results[key] = saved_result
+        if saved_result and not supplement:
             return
         config = self._config()
         if not config or not self.model or not self.api_key or not self._current(session):
@@ -212,13 +216,14 @@ class DeckRecognition:
                 return
             if db.execute("SELECT 1 FROM scans WHERE started > ? LIMIT 1", (now - 1800,)).fetchone():
                 return
+            if db.execute("SELECT 1 FROM recognition_usage WHERE started > ? LIMIT 1", (now - 1800,)).fetchone():
+                return
             if supplement:
                 previous = db.execute("SELECT started,checked FROM headphone_supplements WHERE dj=?", (key,)).fetchone()
                 if previous and (previous[1] or previous[0] > now - 7 * 86400):
                     with self.lock:
                         self.results[key] = saved_result
                     return
-                db.execute("INSERT OR REPLACE INTO headphone_supplements(dj,started,checked) VALUES(?,?,0)", (key, now))
             elif db.execute("SELECT 1 FROM scans WHERE dj=? AND (result IS NOT NULL OR started > ?) LIMIT 1",
                             (key, now - 7 * 86400)).fetchone():
                 return
@@ -227,7 +232,9 @@ class DeckRecognition:
                 return
             if mode == "once":
                 (self.data / "deck-mode").write_text("off\n")
-            if not supplement:
+            if supplement:
+                db.execute("INSERT OR REPLACE INTO headphone_supplements(dj,started,checked) VALUES(?,?,0)", (key, now))
+            else:
                 db.execute("INSERT OR REPLACE INTO scans VALUES (?, ?, NULL)", (key, now))
             cur = db.execute("INSERT INTO recognition_usage(started,dj,status,reserved_usd) VALUES(?,?,?,?)",
                              (now, key, "reserved", RESERVATION_USD))

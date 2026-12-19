@@ -3354,6 +3354,10 @@
         background: rgba(4,8,20,.42);
         transition: box-shadow .18s ease, border-color .18s ease;
       }
+      #djEquipment[hidden],
+      #djEquipment [hidden] {
+        display: none !important;
+      }
       .dj-equipment-product-link:hover,
       .dj-equipment-product-link:focus-visible {
         border-color: rgba(57,234,255,.72);
@@ -9142,3 +9146,15 @@ button.dj-genre-filter:hover { filter:brightness(1.25); }
 @media(max-width:1100px) { .rrr-network-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .rrr-footer .rrr-network-card { gap:10px; padding:14px 11px; } .rrr-network-card strong { font-size:16px; } .rrr-network-card svg { width:30px; height:30px; } }
 @media(max-width:700px) { .rrr-network-cards { grid-template-columns:1fr; max-width:380px; } .rrr-footer .rrr-network-card { padding:15px 18px; gap:16px; } .rrr-footer .rrr-network h2 { font-size:12px; gap:13px; } }
 .rrr-footer .rrr-network { margin-bottom: 20px; }
+
+/* Equipment links are rendered only for verified, available products. */
+#djEquipment[hidden],
+#djEquipment [hidden] { display: none !important; }
+.dj-equipment-inline-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(57,234,255,.7);
+  text-underline-offset: .15em;
+}
+.dj-equipment-inline-link:hover,
+.dj-equipment-inline-link:focus-visible { color: #7ff3ff; }

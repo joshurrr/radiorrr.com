@@ -116,6 +116,24 @@ class DeckTests(unittest.TestCase):
         self.assertEqual(result["headphones"]["model"], "MDR-7506")
         self.assertTrue(result["headphones_checked"])
 
+    def test_station_relay_supplements_legacy_record_without_hiding_controller(self):
+        saved = {"brand": "Denon DJ", "model": "SC LIVE 4", "source": "vision"}
+        db = module.sqlite3.connect(self.data / "deck.sqlite")
+        try:
+            db.execute("CREATE TABLE scans (dj TEXT PRIMARY KEY, started REAL, result TEXT)")
+            db.execute("INSERT INTO scans VALUES (?,?,?)", ("a", 1000000, json.dumps(saved)))
+            db.commit()
+        finally:
+            db.close()
+        self.clock.return_value = 10000000
+        self.identify.return_value = (None, {"input_tokens": 800, "output_tokens": 120})
+        self.rec.lookup("a", self.process, "station-playlist")
+        self.rec.pending[("a", "station-playlist")].result(timeout=3)
+        result = self.rec.lookup("a", self.process, "station-playlist")
+        self.assertEqual(result["model"], "SC LIVE 4")
+        self.assertTrue(result["headphones_checked"])
+        self.assertEqual(self.identify.call_count, 1)
+
     def test_disagreement(self):
         self.identify.side_effect = [self.deck, dict(self.deck, model="X-200")]
         self.assertIsNone(self.scan())

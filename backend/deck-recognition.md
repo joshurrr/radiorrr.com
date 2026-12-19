@@ -16,6 +16,6 @@ The recognizer sends two distinct full-frame images from that selected relay in 
 
 One worker runs at a time. Limits are 20 scans per UTC day, one attempt every 30 minutes, a seven-day retry per failed DJ, and USD $5 per month. Cost is reserved before a request and reconciled to returned token usage. Ambiguous timeouts retain the reservation to avoid budget overruns. Successful results are saved indefinitely in `/data/deck.sqlite`. Manual overrides remain higher priority.
 
-Automatic station-relay scans remain enabled with `/data/deck-mode` set to `auto`. Set it to `off` to pause future recognition. A manually selected live DJ is only scanned while that browser-specific relay is active. Older controller-only records receive one additional headphone assessment the first time that DJ is manually selected after this update. That check is stored and is not repeated.
+Automatic station-relay scans remain enabled with `/data/deck-mode` set to `auto`. Set it to `off` to pause future recognition. A manually selected live DJ is only scanned while that browser-specific relay is active. Older controller-only records receive one additional headphone assessment when that DJ is featured or manually selected. That check is stored and is not repeated.
 
 Amazon product mapping and administration remain pending. The frontend shows no purchase link without a verified product mapping.
