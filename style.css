@@ -3327,6 +3327,17 @@
         line-height: 1.35;
         overflow-wrap: anywhere;
       }
+      .dj-equipment-inline-link {
+        color: inherit;
+        text-decoration: underline;
+        text-decoration-color: rgba(57,234,255,.7);
+        text-underline-offset: .15em;
+      }
+      .dj-equipment-inline-link:hover,
+      .dj-equipment-inline-link:focus-visible {
+        color: #7ff3ff;
+        outline: none;
+      }
 
       .dj-equipment-product-link {
         display: flex;

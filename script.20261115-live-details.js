@@ -1854,9 +1854,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const field = document.getElementById("djEquipment");
         const label = document.getElementById("djDeckModel");
         if (!field || !label) return;
-        const brand = typeof deck?.brand === "string" && deck.brand.trim();
-        const model = typeof deck?.model === "string" && deck.model.trim();
-        label.textContent = brand && model ? brand + " " + model : "";
+        label.replaceChildren();
         field.hidden = !label.textContent;
         field.title = deck?.source === "vision" ? "AI estimate from live video" : "";
         const link = document.getElementById("djEquipmentProductLink");
@@ -1869,21 +1867,65 @@ document.addEventListener("DOMContentLoaded", function () {
         image.removeAttribute("src");
         image.alt = "";
         disclosure.hidden = true;
-        const product = deck?.product;
-        let productUrl = "";
-        try {
-          const parsed = new URL(product?.affiliate_url || "");
-          if (parsed.protocol === "https:" && /(^|\.)amazon\.com\.au$/i.test(parsed.hostname)) productUrl = parsed.href;
-        } catch (_) {}
-        if (!label.textContent || product?.product_verified !== true || !productUrl) return;
-        link.href = productUrl;
+
+        function equipmentName(item) {
+          const brand = typeof item?.brand === "string" ? item.brand.trim() : "";
+          const model = typeof item?.model === "string" ? item.model.trim() : "";
+          return brand && model ? brand + " " + model : "";
+        }
+        function verifiedAmazonUrl(product) {
+          if (product?.product_verified !== true || String(product.availability_status || "").toLowerCase() !== "available") return "";
+          try {
+            const parsed = new URL(product.affiliate_url || "");
+            return parsed.protocol === "https:" && /(^|\.)amazon\.com\.au$/i.test(parsed.hostname) ? parsed.href : "";
+          } catch (_) { return ""; }
+        }
+        function appendName(name, product) {
+          const url = verifiedAmazonUrl(product);
+          if (url) {
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.target = "_blank";
+            anchor.rel = "sponsored noopener noreferrer";
+            anchor.className = "dj-equipment-inline-link";
+            anchor.textContent = name;
+            anchor.setAttribute("aria-label", "View " + name + " on Amazon Australia, opens in a new tab");
+            label.appendChild(anchor);
+            disclosure.hidden = false;
+          } else {
+            label.appendChild(document.createTextNode(name));
+          }
+        }
+
+        const isHeadphones = deck?.category === "headphones";
+        const controller = isHeadphones ? null : deck;
+        const headphones = isHeadphones ? deck : deck?.headphones;
+        const controllerName = equipmentName(controller);
+        const headphoneName = equipmentName(headphones);
+        if (controllerName) {
+          label.appendChild(document.createTextNode("is mixing on "));
+          appendName(controllerName, controller.product);
+          if (headphoneName) label.appendChild(document.createTextNode(" and wearing "));
+          else label.appendChild(document.createTextNode("."));
+        }
+        if (headphoneName) {
+          if (!controllerName) label.appendChild(document.createTextNode("is wearing "));
+          appendName(headphoneName, headphones.product);
+          label.appendChild(document.createTextNode(" headphones."));
+        }
+        field.hidden = !label.textContent;
+
+        const featuredProduct = controller?.product && verifiedAmazonUrl(controller.product)
+          ? controller.product
+          : (headphones?.product && verifiedAmazonUrl(headphones.product) ? headphones.product : null);
+        if (!featuredProduct) return;
+        link.href = verifiedAmazonUrl(featuredProduct);
         link.hidden = false;
-        if (typeof product.image_url === "string" && /^https:\/\//i.test(product.image_url)) {
-          image.src = product.image_url;
-          image.alt = label.textContent + " DJ equipment product image";
+        if (typeof featuredProduct.image_url === "string" && /^https:\/\//i.test(featuredProduct.image_url)) {
+          image.src = featuredProduct.image_url;
+          image.alt = (controllerName || headphoneName) + " product image";
           image.hidden = false;
         }
-        disclosure.hidden = false;
       }
 
       function updateLiveDjProfile(dj) {

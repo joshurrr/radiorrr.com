@@ -96,6 +96,26 @@ class DeckTests(unittest.TestCase):
             remaining.result(timeout=3)
         self.assertEqual(self.identify.call_args_list[0].args[0], (b"manual-a", b"manual-b"))
 
+    def test_clicked_dj_adds_headphones_to_legacy_controller_record(self):
+        saved = {"brand": "Denon DJ", "model": "SC LIVE 4", "source": "vision", "category": "controller"}
+        db = module.sqlite3.connect(self.data / "deck.sqlite")
+        try:
+            db.execute("CREATE TABLE scans (dj TEXT PRIMARY KEY, started REAL, result TEXT)")
+            db.execute("INSERT INTO scans VALUES (?,?,?)", ("a", 1000000, json.dumps(saved)))
+            db.commit()
+        finally:
+            db.close()
+        self.clock.return_value = 10000000
+        self.identify.return_value = ({"brand": "Sony", "model": "MDR-7506", "source": "vision", "category": "headphones"},
+                                      {"input_tokens": 800, "output_tokens": 120})
+        manual_playlist = "/tmp/radiorouter-manual/tiktok-a/index.m3u8"
+        self.rec.lookup("a", self.process, manual_playlist)
+        self.rec.pending[("a", manual_playlist)].result(timeout=3)
+        result = self.rec.lookup("a", self.process, manual_playlist)
+        self.assertEqual(result["model"], "SC LIVE 4")
+        self.assertEqual(result["headphones"]["model"], "MDR-7506")
+        self.assertTrue(result["headphones_checked"])
+
     def test_disagreement(self):
         self.identify.side_effect = [self.deck, dict(self.deck, model="X-200")]
         self.assertIsNone(self.scan())
@@ -115,8 +135,8 @@ class DeckTests(unittest.TestCase):
 class RequestTests(unittest.TestCase):
     def test_responses_payload_and_structured_validation(self):
         with patch.object(module, "urlopen") as post:
-            result = {"first": {"brand": "Denon DJ", "model": "SC LIVE 4", "category": "controller", "clear": True, "evidence": "chassis"},
-                      "second": {"brand": "DENON", "model": "SC-Live4", "category": "controller", "clear": True, "evidence": "layout"}}
+            result = {"first": {"controller": {"brand": "Denon DJ", "model": "SC LIVE 4", "clear": True, "evidence": "chassis"}, "headphones": {"brand": "", "model": "", "clear": False, "evidence": "not visible"}},
+                      "second": {"controller": {"brand": "DENON", "model": "SC-Live4", "clear": True, "evidence": "layout"}, "headphones": {"brand": "", "model": "", "clear": False, "evidence": "not visible"}}}
             post.return_value.__enter__.return_value.read.return_value = json.dumps({
                 "status": "completed", "output": [{"content": [{"type": "output_text", "text": json.dumps(result)}]}],
                 "usage": {"input_tokens": 1000, "output_tokens": 100}})
@@ -132,8 +152,8 @@ class RequestTests(unittest.TestCase):
 
     def test_different_models_disagree(self):
         response = {"status": "completed", "output": [{"content": [{"type": "output_text", "text": json.dumps({
-            "first": {"brand": "Example", "model": "X-100", "clear": True},
-            "second": {"brand": "Example", "model": "X-200", "clear": True}})}]}]}
+            "first": {"controller": {"brand": "Example", "model": "X-100", "clear": True}, "headphones": {"brand": "", "model": "", "clear": False}},
+            "second": {"controller": {"brand": "Example", "model": "X-200", "clear": True}, "headphones": {"brand": "", "model": "", "clear": False}}})}]}]}
         with patch.object(module, "urlopen") as post:
             post.return_value.__enter__.return_value.read.return_value = json.dumps(response)
             self.assertIsNone(module.identify([b"one", b"two"], "fixture-key")[0])
@@ -141,11 +161,26 @@ class RequestTests(unittest.TestCase):
     def test_headphones_category_and_mixed_category_disagree(self):
         def response(second_category):
             return {"status": "completed", "output": [{"content": [{"type": "output_text", "text": json.dumps({
-                "first": {"brand": "Sony", "model": "MDR-7506", "category": "headphones", "clear": True},
-                "second": {"brand": "Sony", "model": "MDR-7506", "category": second_category, "clear": True}})}]}]}
+                "first": {"controller": {"brand": "", "model": "", "clear": False}, "headphones": {"brand": "Sony", "model": "MDR-7506", "clear": True}},
+                "second": {"controller": {"brand": "", "model": "", "clear": False}, "headphones": {"brand": "Sony", "model": "MDR-7506", "clear": True}}})}]}]}
         with patch.object(module, "urlopen") as post:
             post.return_value.__enter__.return_value.read.return_value = json.dumps(response("headphones"))
             deck, _ = module.identify([b"one", b"two"], "fixture-key")
             self.assertEqual(deck["category"], "headphones")
-            post.return_value.__enter__.return_value.read.return_value = json.dumps(response("controller"))
+            mixed = response("headphones")
+            result = json.loads(mixed["output"][0]["content"][0]["text"])
+            result["second"]["headphones"]["model"] = "MDR-7506A"
+            mixed["output"][0]["content"][0]["text"] = json.dumps(result)
+            post.return_value.__enter__.return_value.read.return_value = json.dumps(mixed)
             self.assertIsNone(module.identify([b"one", b"two"], "fixture-key")[0])
+
+    def test_controller_and_headphones_both_preserved(self):
+        item = lambda brand, model, clear=True: {"brand": brand, "model": model, "clear": clear, "evidence": "visible details"}
+        result = {"first": {"controller": item("Denon DJ", "SC LIVE 4"), "headphones": item("Sony", "MDR-7506")},
+                  "second": {"controller": item("Denon", "SC-Live4"), "headphones": item("Sony", "MDR 7506")}}
+        with patch.object(module, "urlopen") as post:
+            post.return_value.__enter__.return_value.read.return_value = json.dumps({
+                "status": "completed", "output": [{"content": [{"type": "output_text", "text": json.dumps(result)}]}]})
+            deck, _ = module.identify([b"one", b"two"], "fixture-key")
+            self.assertEqual(deck["model"], "SC LIVE 4")
+            self.assertEqual(deck["headphones"]["model"], "MDR-7506")
